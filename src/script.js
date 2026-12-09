@@ -1,3 +1,38 @@
+(function(){
+ if(window.SwarmLeadMetrics)return;
+ const cluster=(path,domain)=>{
+  let p;try{p=decodeURIComponent(path).toLowerCase();}catch{p=path.toLowerCase();}
+  if(/^\/(?:[a-z]{2}\/)?$/.test(p))return'Главная';
+  if(['eventpartner.ge','usaeventpartner.com'].includes(domain))return /merch|giveaway|event-kits|apparel/.test(p)?'Event Merch':'Event Услуги';
+  if(/\/hr(?:\/|$)|welcome|onboard|employee|staff|office-merch|hackathon|new-year|christmas|summer-corporate/.test(p))return'HR';
+  if(/\/events?(?:\/|-)|conference|exhibiti|trade-show|igaming-merchandise|\/venues?\//.test(p))return'Event Merch';
+  if(/printing|branding-options|\/methods?\/|embroid|engrav|silkscreen|sublimat|screen-vs|dtf/.test(p))return'Нанесение';
+  if(/\/products?\/|\/types?\/|\/bundles?\/|gift-sets|t-shirts|hoodies|bottles|lanyards|notebooks|\/materials\//.test(p))return'Товары';
+  if(/\/cities\/|\/regions?\/|\/countries\/|local-merch|region-compare/.test(p))return'География';
+  if(/privacy|terms|policy|site-map|library|contact/.test(p))return'Служебные страницы';
+  return'Страницы без определённой темы';
+ };
+ const context=()=>({site_domain:window.location.hostname.replace(/^www\./,''),page_path:(window.location.pathname||'/'),page_location:(window.location.origin||'')+(window.location.pathname||'/'),page_language:(document.documentElement?.lang||'en').split('-')[0],page_cluster:window.SWARM_ANALYTICS_CONFIG?.pageTopics?.[(window.location.pathname||'/')]||cluster((window.location.pathname||'/'),window.location.hostname.replace(/^www\./,''))});
+ const seen=new Set();let lastLead=0;
+ window.SwarmLeadMetrics={cluster,context,prepare(event,details={}){
+  if(event==='form_submit')return null;
+  if(event==='click_messenger'&&details.messenger==='telegram')event='click_telegram';
+  if(event==='generate_lead'){
+   const id=details.request_id;if(id){if(seen.has(id))return null;seen.add(id);}else{const now=Date.now();if(now-lastLead<1000)return null;lastLead=now;}
+  }
+  const safe={};for(const[k,v]of Object.entries(details))if(['lead_source','messenger','http_status','request_id','page_context','event_label','label','page'].includes(k)&&['string','number'].includes(typeof v))safe[k]=String(v).slice(0,100);
+  if(new URLSearchParams((window.location.search||'')).get('swarm_test')==='1'&&['generate_lead','click_email','click_telegram'].includes(event))event='swarm_test_'+event;
+  return{event,params:{...context(),...safe}};
+ },bindContacts(send){
+  if(window.__swarmContactsMounted)return;window.__swarmContactsMounted=true;
+  document.addEventListener('click',event=>{const a=event.target?.closest?.('a[href]');if(!a)return;const href=a.getAttribute('href')||'';if(/^mailto:/i.test(href))send('click_email');else if(/^https?:\/\/(?:www\.)?t\.me\//i.test(href))send('click_telegram',{messenger:'telegram'});});
+ }};
+})();
+
+
+
+
+
 
   // Send a clean page address; campaign labels are separate from contact/form query strings.
   function analyticsContext() {
@@ -101,6 +136,7 @@
   };
 
   const pushEvent = (event, details = {}) => {
+    const tracked=window.SwarmLeadMetrics.prepare(event,details);if(!tracked)return;event=tracked.event;details=tracked.params;
     const safeDetails = Object.fromEntries(
       Object.entries(details).filter(([, value]) => typeof value === "string" && value.length <= 100)
     );
@@ -111,7 +147,9 @@
     }
   };
 
-  const normalizedEventName = (name) => ({
+  window.SwarmLeadMetrics.bindContacts(pushEvent);
+
+const normalizedEventName = (name) => ({
     telegram_click: "click_messenger",
     email_click: "click_email",
     phone_click: "click_phone",
@@ -142,6 +180,7 @@
   document.querySelectorAll("[data-event]").forEach((element) => {
     element.addEventListener("click", () => {
       const eventName = normalizedEventName(element.dataset.event);
+      if(['click_email','click_messenger','click_telegram'].includes(eventName))return;
       pushEvent(eventName, {
         event_label: (element.dataset.eventLabel || element.textContent.trim()).slice(0, 100),
         messenger: eventName === "click_messenger" ? "telegram" : ""
@@ -234,6 +273,7 @@
     }
 
     const payload = Object.fromEntries(new FormData(form).entries());
+    payload.sourcePage=location.pathname;payload.cluster=window.SwarmLeadMetrics.context().page_cluster;
     payload.consent = Boolean(payload.consent);
     submitting = true;
     submitButton.disabled = true;
