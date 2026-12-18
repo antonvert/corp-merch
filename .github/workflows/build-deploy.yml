@@ -51,6 +51,9 @@ jobs:
       - name: Strengthen retained content and verify SEO design forms and tracking
         run: node scripts/strengthen-clusters.mjs
 
+      - name: Strengthen selected order pages and preserve SEO forms and design
+        run: node scripts/strengthen-selected-orders.mjs
+
       - name: Deploy to Cloudflare Workers
         if: env.CLOUDFLARE_API_TOKEN != '' && env.CLOUDFLARE_ACCOUNT_ID != '' && env.GA4_MEASUREMENT_ID != ''
         run: npx wrangler deploy
@@ -76,3 +79,6 @@ jobs:
         run: |
           echo "::warning::Build completed, but deployment was skipped because Cloudflare credentials and/or the dedicated GA4_MEASUREMENT_ID are not configured."
 
+
+      - name: Verify selected production pages without submitting forms
+        run: node scripts/strengthen-selected-orders.mjs --live
